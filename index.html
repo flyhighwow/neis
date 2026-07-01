@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>데이터 기반 NEIS AI 교과 평가 시스템</title>
+<meta name="description" content="학생 성적 PDF 분석 및 AI 평가 앱 (Google Gemini)" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg:#0f172a; --panel:#1e293b; --panel2:#273449; --line:#334155;
+    --text:#e2e8f0; --muted:#94a3b8; --accent:#6366f1; --accent2:#8b5cf6;
+    --good:#22c55e; --warn:#f59e0b; --bad:#ef4444; --chip:#0b1220;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:linear-gradient(160deg,#0b1220,#0f172a 40%,#131c31);color:var(--text);
+       font-family:"Malgun Gothic","맑은 고딕",system-ui,-apple-system,sans-serif;line-height:1.55;}
+  a{color:#a5b4fc}
+  header{padding:22px 20px 14px;text-align:center;border-bottom:1px solid var(--line);
+         background:rgba(15,23,42,.6);backdrop-filter:blur(6px);position:sticky;top:0;z-index:20}
+  header h1{margin:0;font-size:20px;font-weight:800;letter-spacing:-.3px}
+  header h1 .grad{background:linear-gradient(90deg,#818cf8,#c084fc);-webkit-background-clip:text;background-clip:text;color:transparent}
+  header .by{color:var(--muted);font-size:12px;margin-top:4px}
+  nav{display:flex;gap:6px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+  nav button{background:var(--panel);border:1px solid var(--line);color:var(--text);
+             padding:8px 14px;border-radius:999px;cursor:pointer;font-size:13px;font-weight:600}
+  nav button.active{background:linear-gradient(90deg,var(--accent),var(--accent2));border-color:transparent}
+  main{max-width:900px;margin:0 auto;padding:20px 16px 80px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+  .card h2{margin:0 0 12px;font-size:16px;display:flex;align-items:center;gap:8px}
+  .card h2 .num{background:var(--accent);color:#fff;width:22px;height:22px;border-radius:50%;
+                display:inline-flex;align-items:center;justify-content:center;font-size:12px;flex:0 0 auto}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px;font-weight:600}
+  input,select,textarea{width:100%;background:var(--chip);border:1px solid var(--line);color:var(--text);
+        border-radius:10px;padding:10px 12px;font-size:14px;font-family:inherit}
+  textarea{resize:vertical;min-height:64px}
+  input[type=range]{padding:0}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .row>*{flex:1;min-width:150px}
+  .btn{background:linear-gradient(90deg,var(--accent),var(--accent2));border:none;color:#fff;
+       padding:12px 18px;border-radius:12px;font-size:15px;font-weight:700;cursor:pointer;width:100%}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn.sec{background:var(--panel2);border:1px solid var(--line)}
+  .btn.danger{background:linear-gradient(90deg,#ef4444,#f97316)}
+  .btn.mini{width:auto;padding:7px 12px;font-size:13px;border-radius:9px}
+  .drop{border:2px dashed var(--line);border-radius:16px;padding:34px 16px;text-align:center;cursor:pointer;
+        transition:.15s;background:var(--chip)}
+  .drop.drag{border-color:var(--accent);background:#141d33}
+  .drop .big{font-size:16px;font-weight:700;margin-top:6px}
+  .drop .sub{color:var(--muted);font-size:13px;margin-top:4px}
+  .pill{display:inline-block;background:var(--chip);border:1px solid var(--line);border-radius:999px;
+        padding:3px 10px;font-size:12px;color:var(--muted);margin:2px}
+  .muted{color:var(--muted);font-size:13px}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+  th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);color:var(--muted);font-weight:600}
+  .grid-crit{display:grid;grid-template-columns:1fr;gap:8px}
+  .crit{background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:10px}
+  .crit b{color:#c7d2fe}
+  .student{background:var(--chip);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+  .student .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .student .name{font-weight:700}
+  .student .res{margin-top:8px;background:#0a1120;border:1px solid var(--line);border-radius:8px;
+                padding:10px;font-size:13.5px;white-space:pre-wrap}
+  .badge{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line)}
+  .badge.done{color:var(--good);border-color:#14532d;background:#052e16}
+  .badge.wait{color:var(--muted)}
+  .badge.err{color:var(--bad);border-color:#7f1d1d;background:#2a0d0d}
+  .progress{height:10px;background:var(--chip);border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:10px 0}
+  .progress>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:.3s}
+  .stat{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .stat .box{background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:8px 12px;text-align:center;flex:1}
+  .stat .box b{display:block;font-size:18px}
+  .stat .box span{font-size:11px;color:var(--muted)}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#111827;border:1px solid var(--line);
+         padding:12px 18px;border-radius:12px;z-index:100;opacity:0;transition:.25s;pointer-events:none;font-size:14px}
+  .toast.show{opacity:1}
+  .seg{display:flex;gap:6px}
+  .seg button{flex:1;background:var(--chip);border:1px solid var(--line);color:var(--text);padding:9px;border-radius:9px;cursor:pointer;font-size:13px;font-weight:600}
+  .seg button.on{background:linear-gradient(90deg,var(--accent),var(--accent2));border-color:transparent}
+  .guide li{margin:8px 0}
+  .kbd{background:var(--chip);border:1px solid var(--line);border-radius:6px;padding:1px 7px;font-size:12px}
+  .hide{display:none!important}
+  .flex-between{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .tag-in{display:flex;gap:6px;flex-wrap:wrap}
+  .tag-in input{width:auto;flex:1;min-width:90px}
+  .footer{margin-top:30px;text-align:center;color:var(--muted);font-size:12px}
+  .warnbox{background:#2a1a05;border:1px solid #78350f;color:#fcd34d;border-radius:10px;padding:10px 12px;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="grad">데이터 기반 NEIS AI 교과 평가 시스템</span></h1>
+  <div class="by">학생 성적 PDF 분석 &amp; AI 평가 · Google Gemini</div>
+  <nav>
+    <button data-tab="main" class="active">평가</button>
+    <button data-tab="records">평가 기록</button>
+    <button data-tab="guide">사용 가이드</button>
+    <button data-tab="settings">설정</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ================= MAIN ================= -->
+  <section id="tab-main">
+
+    <div id="apiWarn" class="card warnbox hide">
+      ⚠️ 아직 API 키가 없습니다. <b>설정</b> 탭에서 AI 서비스를 고르고 키를 입력해 주세요.
+    </div>
+
+    <!-- STEP 1: upload -->
+    <div class="card">
+      <h2><span class="num">1</span>성적 PDF 업로드</h2>
+      <div id="drop" class="drop">
+        <div style="font-size:34px">📄</div>
+        <div class="big" id="dropTitle">클릭하거나 파일을 드롭하세요</div>
+        <div class="sub">NEIS 교과별 성적조회 → 한페이지 출력 PDF (PDF 파일만 가능)</div>
+      </div>
+      <input id="fileInput" type="file" accept="application/pdf" class="hide" />
+
+      <label>분석 방식</label>
+      <div class="seg" id="modeSeg">
+        <button data-mode="text" class="on">텍스트 추출 분석 (빠름·저렴)</button>
+        <button data-mode="pdf">PDF 직접 분석 (정확)</button>
+      </div>
+      <div class="hint" id="modeHint">PDF에서 텍스트를 추출한 뒤 AI가 분석합니다. 빠르고 안정적이며 비용이 저렴합니다.</div>
+
+      <div style="margin-top:14px" class="row">
+        <button id="analyzeBtn" class="btn" disabled>분석 시작하기</button>
+      </div>
+      <div id="analyzeMsg" class="hint"></div>
+    </div>
+
+    <!-- STEP 2: criteria + students -->
+    <div id="reviewCard" class="card hide">
+      <h2><span class="num">2</span>분석 결과 확인</h2>
+      <div id="analyzeStat" class="stat"></div>
+
+      <label style="margin-top:14px">추출된 평가 기준</label>
+      <div id="critList" class="grid-crit"></div>
+
+      <label style="margin-top:14px">분석된 학생 (<span id="stuCount">0</span>명)</label>
+      <div style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px">
+        <table id="stuTable"><thead><tr><th style="width:52px">번호</th><th style="width:90px">이름</th><th>평가 점수 / 성취 수준</th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="hint">번호·이름·점수는 표를 클릭해 직접 수정할 수 있습니다.</div>
+    </div>
+
+    <!-- STEP 3: grade system + options -->
+    <div id="optCard" class="card hide">
+      <h2><span class="num">3</span>평가 등급 체계 &amp; 옵션</h2>
+
+      <label>등급 단계 수</label>
+      <div class="seg" id="tierSeg">
+        <button data-tier="3">3단계</button>
+        <button data-tier="4" class="on">4단계</button>
+        <button data-tier="5">5단계</button>
+      </div>
+      <label>등급 라벨 (우수 → 미흡 순)</label>
+      <div id="tierLabels" class="tag-in"></div>
+
+      <div class="row" style="margin-top:6px">
+        <div>
+          <label>어조 선택</label>
+          <select id="tone">
+            <option value="기록용">기록용 (객관적·명사형 종결)</option>
+            <option value="성장 피드백">성장 피드백 (격려·발전 지향)</option>
+          </select>
+        </div>
+        <div>
+          <label>글자 수 (기준)</label>
+          <input id="wordCount" type="number" value="300" min="80" max="1500" step="10" />
+        </div>
+      </div>
+
+      <label>창의성 수준 <span id="creaVal" class="muted">0.5</span></label>
+      <div class="flex-between">
+        <span class="muted" style="font-size:12px">정확하게</span>
+        <input id="creativity" type="range" min="0" max="1" step="0.1" value="0.5" style="flex:1;margin:0 8px" />
+        <span class="muted" style="font-size:12px">창의적으로</span>
+      </div>
+
+      <label>커스텀 프롬프트 (선택사항)</label>
+      <textarea id="customPrompt" placeholder="예: 음악 관련 평가요소에 더 비중을 두어 평가해주세요. / 긍정적인 피드백 위주로 작성해주세요."></textarea>
+
+      <div class="row" style="margin-top:14px">
+        <button id="evalBtn" class="btn">평가 시작</button>
+      </div>
+    </div>
+
+    <!-- STEP 4: results -->
+    <div id="resultCard" class="card hide">
+      <h2><span class="num">4</span>평가 결과</h2>
+      <div class="flex-between">
+        <div class="muted">평가 진행 중: <b id="progText">0 / 0명</b></div>
+        <div style="display:flex;gap:6px">
+          <button id="stopBtn" class="btn danger mini hide">평가 중지</button>
+          <button id="resumeBtn" class="btn sec mini hide">재개하기</button>
+        </div>
+      </div>
+      <div class="progress"><i id="progBar"></i></div>
+
+      <div class="flex-between" style="margin:6px 0 10px">
+        <div class="muted" id="doneSummary"></div>
+        <div style="display:flex;gap:6px">
+          <button id="xlsxBtn" class="btn sec mini">엑셀 다운로드</button>
+          <button id="saveBtn" class="btn sec mini">결과 저장</button>
+        </div>
+      </div>
+
+      <div id="results"></div>
+    </div>
+  </section>
+
+  <!-- ================= RECORDS ================= -->
+  <section id="tab-records" class="hide">
+    <div class="card">
+      <h2>💾 평가 기록</h2>
+      <div id="recordList"></div>
+    </div>
+  </section>
+
+  <!-- ================= GUIDE ================= -->
+  <section id="tab-guide" class="hide">
+    <div class="card guide">
+      <h2>📘 성적 데이터 출력 방법 (NEIS)</h2>
+      <ol>
+        <li><b>학급담임 → 성적 → 성적조회 → 교과별성적조회</b> 탭으로 이동합니다.</li>
+        <li>옵션 중 <span class="kbd">한페이지로 출력</span> 을 <b>반드시 체크</b>한 뒤 조회 버튼을 누릅니다. (중요)</li>
+        <li>미리보기 뷰어 왼쪽의 <b>저장 아이콘</b> 클릭 → <b>PDF</b> 선택 후 저장합니다.</li>
+        <li>저장된 PDF를 본 앱에 업로드합니다.</li>
+      </ol>
+      <h2 style="margin-top:18px">⚠️ 전학생이 있는 경우</h2>
+      <ol>
+        <li>뷰어에서 <b>한글(HWP) 파일</b>로 저장을 선택합니다.</li>
+        <li>한글 문서에서 전학생 번호에 해당하는 셀을 모두 추가하고 <b>"전학생"</b> 및 가상 점수를 입력합니다.</li>
+        <li>다시 PDF로 저장하여 업로드합니다.</li>
+      </ol>
+    </div>
+    <div class="card guide">
+      <h2>🔑 Gemini API 키 발급 방법</h2>
+      <ol>
+        <li><a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio (aistudio.google.com/app/apikey)</a> 에 접속합니다.</li>
+        <li>Google 계정으로 <b>로그인</b>합니다.</li>
+        <li><b>"Create API key"</b> 버튼을 클릭합니다.</li>
+        <li>생성된 키(<span class="kbd">AIza…</span> 로 시작)를 복사하여 <b>설정</b> 탭에 입력합니다.</li>
+      </ol>
+      <p class="muted">※ Gemini는 일부 모델에 한해 무료 할당량을 제공합니다. 분당/일간 요청 제한이 있으며, 초과 시 잠시 대기하거나 유료 플랜을 사용할 수 있습니다.</p>
+      <h2 style="margin-top:18px">🔒 API 키 보안</h2>
+      <ul>
+        <li>API 키는 개인 정보이므로 타인과 공유하지 마세요.</li>
+        <li>본 앱은 API 키를 서버에 저장하지 않으며, <b>브라우저 로컬 스토리지에만</b> 보관됩니다.</li>
+        <li>공용 컴퓨터에서는 사용 후 설정에서 키를 삭제하는 것을 권장합니다.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ================= SETTINGS ================= -->
+  <section id="tab-settings" class="hide">
+    <div class="card">
+      <h2>⚙️ 설정</h2>
+      <label>AI 서비스 <span id="keyState" class="pill">키 필요</span></label>
+      <div class="seg" id="providerSeg">
+        <button data-prov="gemini" class="on">Google Gemini</button>
+        <button data-prov="openai">OpenAI (ChatGPT)</button>
+      </div>
+
+      <label style="margin-top:14px">API 키</label>
+      <input id="apiKey" type="password" placeholder="키를 붙여넣으세요" />
+      <div class="hint" id="keyHint">키는 이 브라우저에만 저장되며, 선택한 AI 서비스로만 전송됩니다.</div>
+
+      <label style="margin-top:14px">모델 선택</label>
+      <select id="model"></select>
+
+      <div class="row" style="margin-top:16px">
+        <button id="saveSettings" class="btn">설정 저장</button>
+        <button id="clearKey" class="btn sec">키 삭제</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="footer">
+    사회정서기반 학급 경영 플랫폼 감성을 담아, 개인 API 키로 동작하는 단일 파일 버전입니다.
+  </div>
+</main>
+
+<div id="toast" class="toast"></div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+/* ---------------- 제공 모델 목록 ---------------- */
+const MODELS = {
+  gemini:[["gemini-2.5-flash","gemini-2.5-flash (빠르고 저렴, 권장)"],["gemini-2.5-pro","gemini-2.5-pro (고품질)"],["gemini-3-pro-preview","gemini-3-pro-preview (최신 프리뷰)"],["gemini-1.5-flash","gemini-1.5-flash (구버전)"]],
+  openai:[["gpt-4.1-mini","gpt-4.1-mini (빠르고 저렴, 권장)"],["gpt-4.1","gpt-4.1 (고품질)"],["gpt-4o-mini","gpt-4o-mini (저렴)"],["gpt-4o","gpt-4o"],["gpt-5.1","gpt-5.1 (최신)"]],
+};
+
+/* ---------------- state ---------------- */
+const S = {
+  file:null, pdfBase64:null, mode:"text",
+  criteria:[], students:[],
+  tiers:["매우잘함","잘함","보통","노력요함"],
+  results:{},   // number -> {text, status}
+  running:false, stopFlag:false, lastIndex:0,
+};
+const LS = {
+  provider:()=>localStorage.getItem("neisai_provider")||"gemini",
+  key:(p)=>localStorage.getItem("neisai_key_"+(p||LS.provider()))||"",
+  model:(p)=>{p=p||LS.provider();return localStorage.getItem("neisai_model_"+p)||MODELS[p][0][0];},
+  records:()=>JSON.parse(localStorage.getItem("neisai_records")||"[]"),
+};
+const $=s=>document.querySelector(s);
+const $$=s=>document.querySelectorAll(s);
+
+/* ---------------- toast ---------------- */
+let toastT;
+function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),2600);}
+
+/* ---------------- tabs ---------------- */
+$$("nav button").forEach(b=>b.onclick=()=>{
+  $$("nav button").forEach(x=>x.classList.remove("active"));
+  b.classList.add("active");
+  ["main","records","guide","settings"].forEach(t=>$("#tab-"+t).classList.toggle("hide",t!==b.dataset.tab));
+  if(b.dataset.tab==="records") renderRecords();
+});
+
+/* ---------------- settings ---------------- */
+function currentProv(){return document.querySelector('#providerSeg button.on')?.dataset.prov||LS.provider();}
+function populateModels(prov){
+  const sel=$("#model");sel.innerHTML="";
+  MODELS[prov].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;sel.appendChild(o);});
+  sel.value=LS.model(prov);
+}
+function setProvider(prov){
+  $$("#providerSeg button").forEach(b=>b.classList.toggle("on",b.dataset.prov===prov));
+  populateModels(prov);
+  $("#apiKey").value=LS.key(prov);
+  $("#apiKey").placeholder = prov==="gemini"?"AIza… 형식의 Gemini 키":"sk-… 형식의 OpenAI 키";
+  updateKeyState();
+}
+function loadSettings(){ setProvider(LS.provider()); }
+function updateKeyState(){
+  const has=!!LS.key(currentProv());
+  $("#keyState").textContent=has?"키 설정됨":"키 필요";
+  $("#keyState").style.color=has?"var(--good)":"var(--muted)";
+  // 경고 배너는 "실제 사용할(저장된) 서비스" 기준으로 표시
+  $("#apiWarn").classList.toggle("hide",!!LS.key());
+}
+$$("#providerSeg button").forEach(b=>b.onclick=()=>setProvider(b.dataset.prov));
+$("#saveSettings").onclick=()=>{
+  const prov=currentProv();
+  localStorage.setItem("neisai_provider",prov);
+  localStorage.setItem("neisai_key_"+prov,$("#apiKey").value.trim());
+  localStorage.setItem("neisai_model_"+prov,$("#model").value);
+  updateKeyState();toast(`설정이 저장되었습니다. (${prov==="gemini"?"Gemini":"OpenAI"})`);
+};
+$("#clearKey").onclick=()=>{
+  const prov=currentProv();
+  localStorage.removeItem("neisai_key_"+prov);$("#apiKey").value="";updateKeyState();toast("API 키를 삭제했습니다.");
+};
+
+/* ---------------- upload ---------------- */
+const drop=$("#drop"), fileInput=$("#fileInput");
+drop.onclick=()=>fileInput.click();
+drop.ondragover=e=>{e.preventDefault();drop.classList.add("drag");};
+drop.ondragleave=()=>drop.classList.remove("drag");
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove("drag");if(e.dataTransfer.files[0])setFile(e.dataTransfer.files[0]);};
+fileInput.onchange=e=>{if(e.target.files[0])setFile(e.target.files[0]);};
+function setFile(f){
+  if(f.type!=="application/pdf"){toast("PDF 파일만 업로드 가능합니다.");return;}
+  S.file=f;
+  $("#dropTitle").textContent="✅ "+f.name+" (준비 완료)";
+  $("#analyzeBtn").disabled=false;
+  const r=new FileReader();
+  r.onload=()=>{S.pdfBase64=r.result.split(",")[1];};
+  r.readAsDataURL(f);
+}
+
+/* mode toggle */
+$$("#modeSeg button").forEach(b=>b.onclick=()=>{
+  $$("#modeSeg button").forEach(x=>x.classList.remove("on"));b.classList.add("on");
+  S.mode=b.dataset.mode;
+  $("#modeHint").textContent = S.mode==="text"
+    ? "PDF에서 텍스트를 추출한 뒤 AI가 분석합니다. 빠르고 안정적이며 비용이 저렴합니다."
+    : "Gemini가 PDF 파일을 직접 분석합니다. 표 구조와 레이아웃을 정확히 이해하지만, 처리 시간이 더 소요될 수 있습니다.";
+});
+
+/* ---------------- AI API (Gemini / OpenAI 공용) ---------------- */
+async function callAI({prompt, pdfBase64=null, temperature=0.4, json=true}){
+  const provider=LS.provider();
+  const key=LS.key(provider);
+  if(!key) throw new Error("API 키가 필요합니다. 설정 탭에서 입력하세요.");
+  const model=LS.model(provider);
+  return provider==="openai"
+    ? callOpenAI({key,model,prompt,temperature,json})
+    : callGemini({key,model,prompt,pdfBase64,temperature,json});
+}
+async function callGemini({key,model,prompt,pdfBase64,temperature,json}){
+  const url=`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+  const parts=[{text:prompt}];
+  if(pdfBase64) parts.push({inlineData:{mimeType:"application/pdf",data:pdfBase64}});
+  const body={contents:[{role:"user",parts}],generationConfig:{temperature,...(json?{responseMimeType:"application/json"}:{})}};
+  const res=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(!res.ok){let d="";try{d=(await res.json())?.error?.message||"";}catch(e){}throw new Error(`Gemini 오류 (${res.status})${d?": "+d:""}`);}
+  const data=await res.json();
+  const txt=data?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("")||"";
+  if(!txt) throw new Error("AI 응답이 비어 있습니다.");
+  return txt;
+}
+async function callOpenAI({key,model,prompt,temperature,json}){
+  const body={model,messages:[{role:"user",content:prompt}],...(json?{response_format:{type:"json_object"}}:{})};
+  if(!/^gpt-5/.test(model)) body.temperature=temperature; // 일부 최신 모델은 temperature 고정
+  const res=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",
+    headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify(body)});
+  if(!res.ok){let d="";try{d=(await res.json())?.error?.message||"";}catch(e){}throw new Error(`OpenAI 오류 (${res.status})${d?": "+d:""}`);}
+  const data=await res.json();
+  const txt=data?.choices?.[0]?.message?.content||"";
+  if(!txt) throw new Error("AI 응답이 비어 있습니다.");
+  return txt;
+}
+function parseJSON(txt){
+  let t=txt.trim().replace(/^```(json)?/i,"").replace(/```$/,"").trim();
+  const s=t.indexOf("{"), e=t.lastIndexOf("}");
+  if(s>=0&&e>=0) t=t.slice(s,e+1);
+  return JSON.parse(t);
+}
+
+/* extract text from pdf via pdf.js */
+async function extractPdfText(){
+  const buf=await S.file.arrayBuffer();
+  const pdf=await pdfjsLib.getDocument({data:buf}).promise;
+  let out="";
+  for(let i=1;i<=pdf.numPages;i++){
+    const page=await pdf.getPage(i);
+    const tc=await page.getTextContent();
+    out+=tc.items.map(it=>it.str).join(" ")+"\n";
+  }
+  return out;
+}
+
+/* ---------------- analyze ---------------- */
+$("#analyzeBtn").onclick=analyze;
+async function analyze(){
+  if(!S.file){toast("파일을 선택해주세요.");return;}
+  if(!LS.key()){toast("설정 탭에서 API 키를 입력하세요.");return;}
+  const btn=$("#analyzeBtn");btn.disabled=true;btn.textContent="분석 중...";
+  $("#analyzeMsg").textContent="";
+  try{
+    const prompt=`너는 대한민국 초·중·고 NEIS(나이스) 교과별 성적조회 표를 분석하는 전문가다.
+아래 자료는 한 학급의 교과 성적표다. 다음 두 가지를 정확히 추출해 JSON으로만 응답하라.
+
+1) "평가기준": 성적표에 등장하는 평가 영역들. 각 항목은 {"영역":문자열,"성취기준":문자열,"평가요소":문자열}. 정보가 없으면 빈 문자열.
+2) "학생목록": 각 학생별로 {"번호":정수,"이름":문자열,"평가점수":{ 영역명:성취수준/점수 , ... }}.
+   - 이름이 "전학생"이면 그대로 두라.
+   - 평가점수 값은 표에 적힌 등급/점수/성취수준 텍스트 그대로 넣어라.
+
+반드시 순수 JSON 객체 하나만 출력하라. 형식: {"평가기준":[...],"학생목록":[...]}`;
+
+    let pdfB64=null, fullPrompt=prompt;
+    // PDF 직접 분석은 Gemini만 지원. OpenAI는 항상 텍스트 추출 방식 사용.
+    if(S.mode==="pdf" && LS.provider()==="gemini"){
+      pdfB64=S.pdfBase64;
+    }else{
+      const text=await extractPdfText();
+      if(!text.trim()) throw new Error("PDF에서 텍스트를 추출하지 못했습니다. (Gemini의 'PDF 직접 분석' 방식을 시도해 보세요.)");
+      fullPrompt=prompt+"\n\n[성적표 텍스트]\n"+text;
+    }
+    const raw=await callAI({prompt:fullPrompt,pdfBase64:pdfB64,temperature:0.1,json:true});
+    const obj=parseJSON(raw);
+    S.criteria=(obj.평가기준||obj.criteria||[]).map(c=>({
+      영역:c.영역||c.area||"", 성취기준:c.성취기준||"", 평가요소:c.평가요소||""}));
+    S.students=(obj.학생목록||obj.students||[]).map((s,i)=>({
+      번호: s.번호??s.number??(i+1), 이름:s.이름||s.name||"", 평가점수:s.평가점수||s.scores||{}}));
+    S.results={};
+    renderReview();
+    toast(`분석 완료! 학생 ${S.students.length}명이 감지되었습니다.`);
+  }catch(err){
+    console.error(err);
+    $("#analyzeMsg").textContent="오류: "+err.message;
+    toast("분석 중 오류: "+err.message);
+  }finally{
+    btn.disabled=false;btn.textContent="분석 시작하기";
+  }
+}
+
+function renderReview(){
+  $("#reviewCard").classList.remove("hide");
+  $("#optCard").classList.remove("hide");
+  $("#resultCard").classList.add("hide");
+
+  $("#analyzeStat").innerHTML=`
+    <div class="box"><b>${S.students.length}</b><span>분석된 학생</span></div>
+    <div class="box"><b>${S.criteria.length}</b><span>평가 영역</span></div>`;
+
+  $("#critList").innerHTML = S.criteria.length
+    ? S.criteria.map((c,i)=>`<div class="crit"><b>영역 ${i+1}. ${esc(c.영역)||"-"}</b>
+        <div class="muted" style="margin-top:4px">성취기준: ${esc(c.성취기준)||"-"}</div>
+        <div class="muted">평가요소: ${esc(c.평가요소)||"-"}</div></div>`).join("")
+    : `<div class="muted">추출된 평가 기준이 없습니다. 평가는 점수만으로 진행됩니다.</div>`;
+
+  $("#stuCount").textContent=S.students.length;
+  const tb=$("#stuTable tbody");tb.innerHTML="";
+  S.students.forEach((s,idx)=>{
+    const tr=document.createElement("tr");
+    const scoreStr=Object.entries(s.평가점수||{}).map(([k,v])=>`${k}: ${v}`).join(" / ")||"-";
+    tr.innerHTML=`<td contenteditable data-f="번호" data-i="${idx}">${esc(String(s.번호))}</td>
+      <td contenteditable data-f="이름" data-i="${idx}">${esc(s.이름)}</td>
+      <td>${esc(scoreStr)}</td>`;
+    tb.appendChild(tr);
+  });
+  tb.querySelectorAll("[contenteditable]").forEach(td=>{
+    td.onblur=()=>{const i=+td.dataset.i,f=td.dataset.f;S.students[i][f]=f==="번호"?(td.textContent.trim()):td.textContent.trim();};
+  });
+  renderTierLabels();
+  $("#reviewCard").scrollIntoView({behavior:"smooth"});
+}
+function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+
+/* ---------------- tier system ---------------- */
+const TIER_PRESETS={3:["잘함","보통","노력요함"],4:["매우잘함","잘함","보통","노력요함"],5:["매우잘함","잘함","보통","노력요함","미흡"]};
+$$("#tierSeg button").forEach(b=>b.onclick=()=>{
+  $$("#tierSeg button").forEach(x=>x.classList.remove("on"));b.classList.add("on");
+  S.tiers=[...TIER_PRESETS[+b.dataset.tier]];renderTierLabels();
+});
+function renderTierLabels(){
+  const wrap=$("#tierLabels");wrap.innerHTML="";
+  S.tiers.forEach((t,i)=>{
+    const inp=document.createElement("input");inp.value=t;
+    inp.oninput=()=>S.tiers[i]=inp.value;
+    wrap.appendChild(inp);
+  });
+}
+
+/* creativity slider */
+$("#creativity").oninput=e=>$("#creaVal").textContent=e.target.value;
+
+/* ---------------- evaluate students ---------------- */
+$("#evalBtn").onclick=()=>startEval(0);
+$("#stopBtn").onclick=()=>{S.stopFlag=true;toast("사용자가 중단을 요청했습니다.");};
+$("#resumeBtn").onclick=()=>startEval(S.lastIndex);
+
+async function evalStudent(stu){
+  const tone=$("#tone").value, wc=$("#wordCount").value, crea=parseFloat($("#creativity").value);
+  const custom=$("#customPrompt").value.trim();
+  const critText=S.criteria.map((c,i)=>`영역 ${i+1}: ${c.영역} / 성취기준: ${c.성취기준} / 평가요소: ${c.평가요소}`).join("\n")||"(제공된 평가기준 없음)";
+  const scoreText=Object.entries(stu.평가점수||{}).map(([k,v])=>`- ${k}: ${v}`).join("\n")||"(점수 정보 없음)";
+  const toneGuide = tone==="기록용"
+    ? "문체는 학교생활기록부 교과학습발달상황(세부능력 및 특기사항) 규정에 맞춰, 명사형 종결('~함', '~을 보임')로 객관적으로 서술한다."
+    : "학생의 성장과 발전 가능성에 초점을 둔 격려적이고 따뜻한 피드백 문체로 서술한다.";
+
+  const prompt=`너는 대한민국 학교 교사로서 학생의 교과 평가 문구(세부능력 및 특기사항)를 작성한다.
+
+[평가 기준]
+${critText}
+
+[등급 체계] ${S.tiers.join(" > ")}
+
+[학생 정보]
+번호 ${stu.번호} / 이름 ${stu.이름}
+성취 수준:
+${scoreText}
+
+[작성 지침]
+- 위 성취 수준을 근거로 이 학생 개인의 교과 특성을 구체적으로 서술한다.
+- ${toneGuide}
+- 분량은 공백 포함 약 ${wc}자 내외.
+- 특정 학생의 강점/성취를 차별화하여 개인 맞춤형으로 작성한다.
+- 학생 이름이 '전학생'이거나 점수 정보가 없으면 일반적이고 무난한 문구를 짧게 작성한다.
+${custom?"- 추가 지시사항: "+custom:""}
+
+결과는 평가 문구 텍스트만 출력한다. (JSON, 따옴표, 머리말 없이 순수 문장만)`;
+
+  return (await callAI({prompt,temperature:crea,json:false})).trim();
+}
+
+async function startEval(startIdx){
+  if(!S.students.length){toast("먼저 PDF를 분석하세요.");return;}
+  $("#resultCard").classList.remove("hide");
+  $("#resultCard").scrollIntoView({behavior:"smooth"});
+  S.running=true;S.stopFlag=false;
+  $("#stopBtn").classList.remove("hide");$("#resumeBtn").classList.add("hide");
+  $("#evalBtn").disabled=true;
+
+  const total=S.students.length;
+  renderResults();
+  for(let i=startIdx;i<total;i++){
+    if(S.stopFlag){S.lastIndex=i;$("#resumeBtn").classList.remove("hide");break;}
+    const stu=S.students[i];
+    S.results[stu.번호]={text:"평가 중...",status:"run"};
+    updateResult(stu.번호);
+    $("#progText").textContent=`${i+1} / ${total}명`;
+    $("#progBar").style.width=`${Math.round((i+1)/total*100)}%`;
+
+    let ok=false,lastErr=null;
+    for(let attempt=1;attempt<=3&&!ok;attempt++){
+      try{
+        const text=await evalStudent(stu);
+        S.results[stu.번호]={text,status:"done"};ok=true;
+      }catch(e){lastErr=e;await sleep(800*attempt);}
+    }
+    if(!ok) S.results[stu.번호]={text:"평가 실패: "+(lastErr?.message||""),status:"err"};
+    updateResult(stu.번호);
+    updateSummary();
+    await sleep(150);
+  }
+  S.running=false;$("#stopBtn").classList.add("hide");$("#evalBtn").disabled=false;
+  if(!S.stopFlag){toast("모든 학생 평가가 완료되었습니다!");$("#progText").textContent=`${total} / ${total}명`;}
+  updateSummary();
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+function renderResults(){
+  const box=$("#results");box.innerHTML="";
+  S.students.forEach(stu=>{
+    const r=S.results[stu.번호];
+    const div=document.createElement("div");div.className="student";div.id="stu-"+stu.번호;
+    div.innerHTML=studentHTML(stu,r);
+    box.appendChild(div);
+  });
+  bindCopy();updateSummary();
+}
+function studentHTML(stu,r){
+  const st=r?.status;
+  const badge = st==="done"?`<span class="badge done">완료</span>`
+    : st==="err"?`<span class="badge err">실패</span>`
+    : st==="run"?`<span class="badge">진행중…</span>`
+    : `<span class="badge wait">대기</span>`;
+  const body=r?.text||"";
+  return `<div class="top"><div class="name">${esc(String(stu.번호))}번 · ${esc(stu.이름)}</div>
+      <div style="display:flex;gap:6px;align-items:center">${badge}
+      ${st==="done"?`<button class="btn sec mini copy" data-n="${stu.번호}">복사</button>`:""}</div></div>
+    ${body?`<div class="res">${esc(body)}${st==="done"?`<div class="muted" style="margin-top:6px;font-size:11px">${countLen(body)}자</div>`:""}</div>`:""}`;
+}
+function updateResult(n){
+  const stu=S.students.find(s=>s.번호==n);const el=$("#stu-"+n);
+  if(el){el.innerHTML=studentHTML(stu,S.results[n]);bindCopy();}
+}
+function countLen(s){return [...s].length;}
+function bindCopy(){
+  $$(".copy").forEach(b=>b.onclick=()=>{
+    const t=S.results[b.dataset.n]?.text||"";
+    navigator.clipboard.writeText(t).then(()=>toast("평가 결과가 클립보드에 복사되었습니다."));
+  });
+}
+function updateSummary(){
+  const done=Object.values(S.results).filter(r=>r.status==="done").length;
+  const err=Object.values(S.results).filter(r=>r.status==="err").length;
+  $("#doneSummary").textContent=`완료 ${done}명${err?` · 실패 ${err}명`:""} / 총 ${S.students.length}명`;
+}
+
+/* ---------------- export xlsx ---------------- */
+$("#xlsxBtn").onclick=()=>{
+  const rows=S.students.map(s=>({
+    번호:s.번호, 이름:s.이름,
+    평가점수:Object.entries(s.평가점수||{}).map(([k,v])=>`${k}:${v}`).join(" / "),
+    평가결과:S.results[s.번호]?.text||""
+  }));
+  if(!rows.some(r=>r.평가결과)){toast("저장할 평가 결과가 없습니다.");return;}
+  const ws=XLSX.utils.json_to_sheet(rows);
+  ws["!cols"]=[{wch:6},{wch:12},{wch:30},{wch:80}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"학생평가결과");
+  XLSX.writeFile(wb,"학생평가결과.xlsx");
+  toast("엑셀 파일을 다운로드했습니다.");
+};
+
+/* ---------------- records ---------------- */
+$("#saveBtn").onclick=()=>{
+  const done=Object.values(S.results).filter(r=>r.status==="done").length;
+  if(!done){toast("저장할 평가 결과가 없습니다.");return;}
+  const recs=LS.records();
+  recs.unshift({
+    id:Date.now(),
+    title:(S.file?.name||"평가")+" · "+new Date().toLocaleString("ko-KR"),
+    totalStudents:S.students.length,
+    students:S.students, results:S.results, criteria:S.criteria
+  });
+  localStorage.setItem("neisai_records",JSON.stringify(recs.slice(0,30)));
+  toast("평가 결과가 저장되었습니다.");
+};
+function renderRecords(){
+  const recs=LS.records();const box=$("#recordList");
+  if(!recs.length){box.innerHTML=`<div class="muted">저장된 기록이 없습니다.</div>`;return;}
+  box.innerHTML=recs.map(r=>`
+    <div class="student"><div class="top">
+      <div><div class="name">${esc(r.title)}</div>
+      <div class="muted" style="font-size:12px">총 ${r.totalStudents}명 평가 · 저장됨</div></div>
+      <div style="display:flex;gap:6px">
+        <button class="btn sec mini rec-load" data-id="${r.id}">불러오기</button>
+        <button class="btn danger mini rec-del" data-id="${r.id}">삭제</button>
+      </div></div></div>`).join("");
+  $$(".rec-load").forEach(b=>b.onclick=()=>loadRecord(+b.dataset.id));
+  $$(".rec-del").forEach(b=>b.onclick=()=>{
+    if(!confirm("정말 삭제하시겠습니까?"))return;
+    localStorage.setItem("neisai_records",JSON.stringify(LS.records().filter(x=>x.id!=b.dataset.id)));
+    renderRecords();toast("삭제했습니다.");
+  });
+}
+function loadRecord(id){
+  const r=LS.records().find(x=>x.id==id);if(!r)return;
+  S.students=r.students;S.results=r.results;S.criteria=r.criteria;
+  $$("nav button").forEach(x=>x.classList.remove("active"));
+  document.querySelector('nav button[data-tab="main"]').classList.add("active");
+  ["main","records","guide","settings"].forEach(t=>$("#tab-"+t).classList.toggle("hide",t!=="main"));
+  renderReview();renderResults();$("#resultCard").classList.remove("hide");
+  toast("기록을 불러왔습니다.");
+}
+
+/* ---------------- init ---------------- */
+loadSettings();
+</script>
+</body>
+</html>
